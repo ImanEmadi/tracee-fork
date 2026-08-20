@@ -79,6 +79,7 @@ alerted to risks, but also equipped to address them effectively.
 | [Process VM Write Code Injection](man/security/process_vm_write_code_injection.md) | Monitors injections via process_vm_writev.     |
 | [Ptrace Code Injection](man/security/ptrace_code_injection.md) | Detects ptrace-facilitated code injections.    |
 | [RCD Modification](man/security/rcd_modification.md) | Monitors changes to the remote control daemon. |
+| [Reverse Shell](man/security/reverse_shell.md) | Detects reverse and bind shells over network sockets. |
 | [Sched Debug Reconnaissance](man/security/sched_debug_recon.md) | Flags /proc/sched_debug reconnaissance.        |
 | [Scheduled Tasks Modification](man/security/scheduled_task_modification.md) | Tracks modifications to scheduled tasks.      |
 | [Process Standard Input/Output over Socket](man/security/stdio_over_socket.md) | Detects IO redirection over sockets.          |
