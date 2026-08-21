@@ -57,10 +57,10 @@ func findGoSigs(dir string) ([]detect.Signature, []detect.DataSource, error) {
 	var signatures []detect.Signature
 	var datasources []detect.DataSource
 
-	if isBinaryStatic() {
-		logger.Warnw("The tracee static can't load golang signatures. Skipping ...")
-		return signatures, datasources, nil
-	}
+	// Go plugins need a dynamic linker. A static build can still run every
+	// built-in detector - it just cannot dlopen external plugin files - so warn
+	// only when there is actually a plugin to skip.
+	static := isBinaryStatic()
 
 	errWD := filepath.WalkDir(dir,
 		func(path string, d fs.DirEntry, err error) error {
@@ -80,6 +80,14 @@ func findGoSigs(dir string) ([]detect.Signature, []detect.DataSource, error) {
 			}
 			if !info.Mode().IsRegular() {
 				logger.Warnw("Skipping non-regular plugin file", "path", path)
+				return nil
+			}
+
+			if static {
+				logger.Warnw("Static build cannot load Go plugin signatures, skipping file. "+
+					"Built-in detectors are unaffected; ship custom detections as YAML detectors (--detectors) "+
+					"or compile them into the binary",
+					"path", path)
 				return nil
 			}
 

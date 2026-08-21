@@ -107,12 +107,23 @@
         at the BTFHUB repository)
 
     !!! Attention
-        compiling with STATIC=1 won't allow you to use golang based
-        signatures as plugins, only as built-ins:
+        A static binary cannot load Go signature **plugins** (`.so` files), because
+        Go plugins require a dynamic linker:
         >```text
-        >2021/12/13 13:27:21 error opening plugin /tracee/dist/signatures/builtin.so:
-        >plugin.Open("/tracee/dist/signatures/builtin.so"): Dynamic loading not supported
+        >Static build cannot load Go plugin signatures, skipping file
         >```
+        This does not remove any detection: all built-in detectors (the TRC-* threat
+        detections) are compiled into the binary and are listed by
+        `./dist/tracee list detectors` in static and dynamic builds alike. Custom
+        detections can be shipped as YAML detectors (`--detectors <dir>`, loaded at
+        runtime) or compiled into the `detectors` module.
+
+    !!! Note
+        Switching between static and dynamic builds requires `make clean` first.
+        The CGO environment is cached in `goenv.mk` and guarded by the `.eval_goenv`
+        stamp file, so running `STATIC=1 make tracee` over a previous dynamic build
+        reuses the old flags and silently produces a dynamic binary. Verify with
+        `file ./dist/tracee`.
 
 8. Build a **debuggable binary** with DWARF debug symbols by setting `DEBUG=1`
 

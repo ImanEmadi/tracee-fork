@@ -31,6 +31,9 @@ MAKEFLAGS += --no-print-directory
 #
 
 GOENV_MK = goenv.mk
+# The stamp carries the link mode: switching between static and dynamic builds
+# must regenerate GO_ENV_EBPF (their CGO_LDFLAGS differ), with no make clean.
+GOENV_STAMP = .eval_goenv$(if $(filter 1,$(STATIC)),-static,)
 
 # load Go environment variables
 -include $(GOENV_MK)
@@ -505,14 +508,9 @@ LIBBPF_INCLUDE_UAPI = ./3rdparty/libbpf/include/uapi/linux
 
 TRACEE_EBPF_CFLAGS = $(shell PKG_CONFIG_PATH=$(PKG_CONFIG_PATH) $(CMD_PKGCONFIG) $(PKG_CONFIG_FLAG) --cflags $(LIB_BPF))
 
-.eval_goenv:: $(LIBBPF_OBJ)
+$(GOENV_STAMP):: $(LIBBPF_OBJ)
 #
 	@{
-ifeq ($(STATIC), 1)
-		$(eval GO_TAGS_EBPF := $(GO_TAGS_EBPF),netgo)
-		$(eval CGO_EXT_LDFLAGS_EBPF := $(CGO_EXT_LDFLAGS_EBPF) -static)
-		$(eval PKG_CONFIG_FLAG := --static)
-endif
 		$(eval GO_ENV_EBPF = )
 		$(eval GO_ENV_EBPF += GOOS=linux)
 		$(eval GO_ENV_EBPF += CC=$(CMD_CLANG))
@@ -626,7 +624,7 @@ LSM_CHECK_SRC := $(shell find cmd/lsm_support_check -type f -name '*.go')
 $(OUTPUT_DIR)/lsm-check:: \
 	$(LSM_SUPPORT_OBJS) \
 	$(LSM_CHECK_SRC) \
-	| .eval_goenv \
+	| $(GOENV_STAMP) \
 	.checkver_$(CMD_GO) \
 	.checklib_$(LIB_BPF)
 #
@@ -655,6 +653,16 @@ TRACEE_SRC = $(shell find $(TRACEE_SRC_DIRS) -type f -name '*.go' ! -name '*_tes
 CGO_EXT_LDFLAGS_EBPF =
 PKG_CONFIG_PATH = $(LIBBPF_OBJDIR)
 PKG_CONFIG_FLAG =
+
+# Static linking is decided here, at parse time, so that every recipe sees it.
+# Deciding it inside the goenv recipe made it depend on that stamp file being
+# rebuilt: with a stamp left over from an earlier run, STATIC=1 silently
+# produced a dynamically linked binary.
+ifeq ($(STATIC), 1)
+	GO_TAGS_EBPF := $(GO_TAGS_EBPF),netgo
+	CGO_EXT_LDFLAGS_EBPF += -static
+	PKG_CONFIG_FLAG := --static
+endif
 
 TRACEE_PROTOS_ALL = $(wildcard ./api/v1beta1/*.proto) $(wildcard ./api/v1beta1/datastores/*.proto)
 TRACEE_PROTOS_NO_JSON = ./api/v1beta1/event.proto ./api/v1beta1/event_data.proto
@@ -711,7 +719,7 @@ TRACEE_BUILD_DEPS = \
 	detectors/go.sum
 
 TRACEE_BUILD_ORDER_DEPS = \
-	.eval_goenv \
+	$(GOENV_STAMP) \
 	.checkver_$(CMD_GO) \
 	.checklib_$(LIB_BPF) \
 	btfhub \
@@ -791,12 +799,21 @@ $(OUTPUT_DIR)/signatures:: \
 	$(CMD_MKDIR) -p $@
 
 .PHONY: signatures
+ifeq ($(STATIC), 1)
+# A statically linked binary has no dynamic linker, so it can never dlopen a Go
+# plugin. Building one would only ship dead weight next to the binary.
+signatures::
+#
+	@echo "STATIC=1: skipping Go plugin signatures (a static binary cannot load them)."
+	@echo "          Built-in detectors are compiled into $(OUTPUT_DIR)/tracee."
+else
 signatures:: \
 	$(OUTPUT_DIR)/signatures/builtin.so
+endif
 
 $(OUTPUT_DIR)/signatures/builtin.so:: \
 	$(GOSIGNATURES_SRC) \
-	| .eval_goenv \
+	| $(GOENV_STAMP) \
 	.checkver_$(CMD_GO)
 #
 	$(GO_ENV_EBPF) $(CMD_GO) build \
@@ -829,7 +846,7 @@ evt:: $(OUTPUT_DIR)/evt
 
 $(OUTPUT_DIR)/evt:: \
 	$(EVT_SRC) \
-	| .eval_goenv \
+	| $(GOENV_STAMP) \
 	.checkver_$(CMD_GO) \
 #
 	$(CMD_GO) build \
@@ -922,7 +939,7 @@ clean-traceectl::
 .PHONY: test-unit
 test-unit:: \
 	$(if $(or $(PKG),$(TEST)),,test-types test-common) \
-	| .eval_goenv \
+	| $(GOENV_STAMP) \
 	.checkver_$(CMD_GO)
 #
 	@$(MAKE) embedded-dirs
@@ -996,7 +1013,7 @@ coverage-html:: test-unit
 #
 
 $(OUTPUT_DIR)/syscaller:: \
-	| .eval_goenv \
+	| $(GOENV_STAMP) \
 	.check_$(CMD_GO) \
 #
 	$(MAKE) embedded-dirs
@@ -1009,7 +1026,7 @@ $(OUTPUT_DIR)/syscaller:: \
 .PHONY: test-integration
 test-integration:: \
 	$(OUTPUT_DIR)/syscaller \
-	| .eval_goenv \
+	| $(GOENV_STAMP) \
 	.checkver_$(CMD_GO)
 #
 	@$(GO_ENV_EBPF) \
@@ -1033,7 +1050,7 @@ test-integration:: \
 
 .PHONY: test-compatibility
 test-compatibility:: \
-	| .eval_goenv \
+	| $(GOENV_STAMP) \
 	.checkver_$(CMD_GO)
 #
 	@$(MAKE) embedded-dirs
@@ -1058,7 +1075,7 @@ test-compatibility:: \
 
 .PHONY: test-upstream-libbpfgo
 test-upstream-libbpfgo:: \
-	| .eval_goenv \
+	| $(GOENV_STAMP) \
 	.checkver_$(CMD_GO)
 #
 	./tests/libbpfgo.sh $(GO_ENV_EBPF)
@@ -1069,7 +1086,7 @@ test-upstream-libbpfgo:: \
 
 .PHONY: test-performance
 test-performance:: \
-	| .eval_goenv \
+	| $(GOENV_STAMP) \
 	.checkver_$(CMD_GO)
 #
 	@$(MAKE) tracee
@@ -1199,7 +1216,7 @@ check-code::
 
 .PHONY: check-vet
 check-vet:: \
-	| .eval_goenv \
+	| $(GOENV_STAMP) \
 	.checkver_$(CMD_GO) \
 	.checklib_$(LIB_BPF)
 #
@@ -1215,7 +1232,7 @@ check-vet:: \
 
 .PHONY: check-staticcheck
 check-staticcheck:: \
-	| .eval_goenv \
+	| $(GOENV_STAMP) \
 	.checkver_$(CMD_GO) \
 	.checklib_$(LIB_BPF) \
 	.check_$(CMD_STATICCHECK)
@@ -1232,7 +1249,7 @@ check-staticcheck:: \
 
 .PHONY: check-err
 check-err:: \
-	| .eval_goenv \
+	| $(GOENV_STAMP) \
 	.checkver_$(CMD_GO) \
 	.checklib_$(LIB_BPF) \
 	.check_$(CMD_ERRCHECK)
@@ -1253,7 +1270,7 @@ check-err:: \
 
 .PHONY: check-vulncheck
 check-vulncheck:: \
-	| .eval_goenv \
+	| $(GOENV_STAMP) \
 	.checkver_$(CMD_GO) \
 	.checklib_$(LIB_BPF) \
 	.check_$(CMD_GOVULNCHECK)
